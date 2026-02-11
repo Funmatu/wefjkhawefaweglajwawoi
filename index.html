@@ -1,0 +1,924 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>常用漢字・貯水量解析シミュレータ (Kanji-Water)</title>
+    <style>
+        :root {
+            --primary-color: #3b82f6;
+            --primary-dark: #1d4ed8;
+            --bg-color: #f3f4f6;
+            --panel-bg: #ffffff;
+            --text-color: #1f2937;
+            --border-color: #e5e7eb;
+            --water-color: rgba(59, 130, 246, 0.6);
+            --wall-color: #111827;
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            margin: 0;
+            padding: 0;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden; /* アプリライクな挙動 */
+        }
+
+        /* Header */
+        header {
+            background-color: var(--panel-bg);
+            padding: 1rem 1.5rem;
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-shrink: 0;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+        }
+
+        h1 { margin: 0; font-size: 1.25rem; font-weight: 700; color: var(--text-color); }
+        .subtitle { font-size: 0.875rem; color: #6b7280; margin-left: 10px; font-weight: normal; }
+
+        /* Controls */
+        .controls {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+        }
+
+        button.primary-btn {
+            background-color: var(--primary-color);
+            color: white;
+            border: none;
+            padding: 0.5rem 1rem;
+            border-radius: 0.375rem;
+            font-weight: 500;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+
+        button.primary-btn:hover { background-color: var(--primary-dark); }
+        button.primary-btn:disabled { background-color: #9ca3af; cursor: not-allowed; }
+
+        .progress-container {
+            width: 200px;
+            height: 8px;
+            background-color: #e5e7eb;
+            border-radius: 4px;
+            overflow: hidden;
+            display: none; /* 初期は非表示 */
+        }
+
+        .progress-bar {
+            height: 100%;
+            background-color: var(--primary-color);
+            width: 0%;
+            transition: width 0.3s ease;
+        }
+
+        .status-text { font-size: 0.875rem; color: #6b7280; }
+
+        /* Main Layout */
+        main {
+            display: flex;
+            flex: 1;
+            overflow: hidden;
+            padding: 1rem;
+            gap: 1rem;
+        }
+
+        /* Left Column: Ranking */
+        .ranking-panel {
+            flex: 1;
+            background: var(--panel-bg);
+            border-radius: 0.5rem;
+            border: 1px solid var(--border-color);
+            display: flex;
+            flex-direction: column;
+            min-width: 300px;
+            max-width: 500px;
+        }
+
+        .panel-header {
+            padding: 0.75rem 1rem;
+            border-bottom: 1px solid var(--border-color);
+            font-weight: 600;
+            background-color: #f9fafb;
+            border-radius: 0.5rem 0.5rem 0 0;
+            display: flex;
+            justify-content: space-between;
+        }
+
+        .ranking-list {
+            flex: 1;
+            overflow-y: auto;
+            padding: 0;
+            margin: 0;
+            list-style: none;
+        }
+
+        .ranking-item {
+            display: flex;
+            align-items: center;
+            padding: 0.75rem 1rem;
+            border-bottom: 1px solid var(--border-color);
+            cursor: pointer;
+            transition: background-color 0.1s;
+        }
+
+        .ranking-item:hover { background-color: #f3f4f6; }
+        .ranking-item.active { background-color: #eff6ff; border-left: 4px solid var(--primary-color); }
+
+        .rank-badge {
+            width: 28px;
+            height: 28px;
+            background-color: #e5e7eb;
+            color: #374151;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.8rem;
+            font-weight: bold;
+            margin-right: 1rem;
+        }
+        .rank-badge.top-3 { background-color: #fcd34d; color: #78350f; }
+
+        .char-icon {
+            font-size: 1.5rem;
+            font-weight: bold;
+            margin-right: 1rem;
+            font-family: "Noto Serif JP", serif; /* 水を溜めるなら明朝体の方が有利な場合が多いが、今回は標準で */
+        }
+
+        .score-info {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .score-vol { font-weight: 600; font-size: 0.9rem; }
+        .score-angle { font-size: 0.8rem; color: #6b7280; }
+
+        /* Right Column: Visualizer */
+        .visualizer-panel {
+            flex: 2;
+            background: var(--panel-bg);
+            border-radius: 0.5rem;
+            border: 1px solid var(--border-color);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 2rem;
+            position: relative;
+        }
+
+        .canvas-container {
+            position: relative;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+            border: 1px solid var(--border-color);
+            border-radius: 4px;
+            margin-bottom: 2rem;
+            background-color: #fff;
+        }
+
+        canvas { display: block; }
+
+        .viz-controls {
+            width: 100%;
+            max-width: 400px;
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+        }
+
+        .slider-group {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+        }
+
+        .slider-label {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.875rem;
+            font-weight: 500;
+        }
+
+        input[type=range] {
+            width: 100%;
+            cursor: pointer;
+        }
+        
+        .current-stats {
+            margin-top: 1rem;
+            padding: 1rem;
+            background-color: #f8fafc;
+            border-radius: 0.5rem;
+            width: 100%;
+            max-width: 400px;
+            text-align: center;
+        }
+
+        .stat-value { font-size: 1.5rem; font-weight: 700; color: var(--primary-color); }
+        .stat-label { font-size: 0.875rem; color: #6b7280; }
+
+        /* Empty State */
+        .empty-state {
+            text-align: center;
+            color: #9ca3af;
+        }
+
+        /* Mobile Responsive */
+        @media (max-width: 768px) {
+            main { flex-direction: column; overflow-y: auto; }
+            .ranking-panel { max-width: 100%; height: 300px; flex: none; }
+            .visualizer-panel { flex: none; min-height: 500px; }
+            body { overflow: auto; height: auto; }
+        }
+    </style>
+</head>
+<body>
+
+<header>
+    <div>
+        <h1>Kanji-Water <span class="subtitle">漢字貯水量シミュレータ</span></h1>
+    </div>
+    <div class="controls">
+        <span id="statusText" class="status-text">待機中</span>
+        <div class="progress-container" id="progressContainer">
+            <div class="progress-bar" id="progressBar"></div>
+        </div>
+        <button id="startBtn" class="primary-btn">解析開始</button>
+    </div>
+</header>
+
+<main>
+    <!-- Ranking Panel -->
+    <section class="ranking-panel">
+        <div class="panel-header">
+            <span>ランキング</span>
+            <span id="resultCount" style="font-weight: normal; color: #6b7280;"></span>
+        </div>
+        <ul id="rankingList" class="ranking-list">
+            <li class="ranking-item" style="justify-content: center; color: #9ca3af;">
+                「解析開始」を押して計算を実行してください
+            </li>
+        </ul>
+    </section>
+
+    <!-- Visualizer Panel -->
+    <section class="visualizer-panel">
+        <div id="canvasWrapper" class="canvas-container" style="display:none;">
+            <canvas id="vizCanvas"></canvas>
+        </div>
+        
+        <div id="vizControls" class="viz-controls" style="display:none;">
+            <div class="current-stats">
+                <div id="currentCharDisplay" style="font-size: 3rem; margin-bottom: 0.5rem; font-family: sans-serif;">亜</div>
+                <div class="stat-value"><span id="currentVolume">0</span> px²</div>
+                <div class="stat-label">現在の貯水量</div>
+            </div>
+
+            <div class="slider-group">
+                <div class="slider-label">
+                    <span>回転角度</span>
+                    <span id="angleValue">0°</span>
+                </div>
+                <input type="range" id="angleSlider" min="0" max="359" value="0" step="1">
+            </div>
+            
+            <p style="text-align: center; font-size: 0.8rem; color: #9ca3af; margin-top: 1rem;">
+                スライダーを動かすとリアルタイムで再計算します
+            </p>
+        </div>
+
+        <div id="vizEmpty" class="empty-state">
+            <p>リストから漢字を選択すると<br>詳細シミュレーションが表示されます</p>
+        </div>
+    </section>
+</main>
+
+<!-- Worker Code Template -->
+<script id="worker-code" type="javascript/worker">
+    // --- WORKER SCRIPT START ---
+    
+    // Core Fluid Solver Logic (Iterative Scan + Rain Check)
+    function solveWater(grid, width, height) {
+        // grid: Uint8Array. 0=Empty, 1=Wall, 2=Water
+        
+        // --- Phase 1: Potential Water Calculation ---
+        // (Fill empty space with Water, then remove leaks)
+        for (let i = 0; i < grid.length; i++) {
+            if (grid[i] === 0) grid[i] = 2;
+        }
+
+        let changed = true;
+        let iterations = 0;
+        const MAX_ITERATIONS = width * 2; 
+
+        while (changed && iterations < MAX_ITERATIONS) {
+            changed = false;
+            iterations++;
+
+            // Pass 1: Scan Top-Left to Bottom-Right
+            for (let y = 0; y < height; y++) {
+                for (let x = 0; x < width; x++) {
+                    const idx = y * width + x;
+                    if (grid[idx] !== 2) continue; // Only check water
+
+                    let isLeaking = false;
+                    // Boundary checks (Bottom, Left, Right leaks)
+                    if (y === height - 1 || x === 0 || x === width - 1) {
+                        isLeaking = true;
+                    } else {
+                        const down = grid[(y + 1) * width + x];
+                        const left = grid[y * width + (x - 1)];
+                        const right = grid[y * width + (x + 1)];
+                        
+                        // If down/left/right is air, water leaks. Surface (up) can be air.
+                        if (down === 0 || left === 0 || right === 0) {
+                            isLeaking = true;
+                        }
+                    }
+
+                    if (isLeaking) {
+                        grid[idx] = 0;
+                        changed = true;
+                    }
+                }
+            }
+
+            // Pass 2: Scan Bottom-Right to Top-Left
+            for (let y = height - 1; y >= 0; y--) {
+                for (let x = width - 1; x >= 0; x--) {
+                    const idx = y * width + x;
+                    if (grid[idx] !== 2) continue;
+
+                    let isLeaking = false;
+                    if (y === height - 1 || x === 0 || x === width - 1) {
+                        isLeaking = true;
+                    } else {
+                        const down = grid[(y + 1) * width + x];
+                        const left = grid[y * width + (x - 1)];
+                        const right = grid[y * width + (x + 1)];
+                        
+                        if (down === 0 || left === 0 || right === 0) {
+                            isLeaking = true;
+                        }
+                    }
+
+                    if (isLeaking) {
+                        grid[idx] = 0;
+                        changed = true;
+                    }
+                }
+            }
+        }
+
+        // --- Phase 2: Rain Reachability Check ---
+        const stack = [];
+
+        for (let x = 0; x < width; x++) {
+            // Trace rain drop for each column
+            for (let y = 0; y < height; y++) {
+                const idx = y * width + x;
+                const cell = grid[idx];
+
+                if (cell === 1) {
+                    // Hit a wall/roof -> Rain stops for this column
+                    break;
+                } else if (cell === 2) {
+                    // Hit water surface -> This water body is valid
+                    // Perform Flood Fill to mark entire connected water body as 3
+                    grid[idx] = 3;
+                    stack.push(idx);
+
+                    while (stack.length > 0) {
+                        const curIdx = stack.pop();
+                        const cx = curIdx % width;
+                        const cy = Math.floor(curIdx / width);
+
+                        // Check 4 neighbors
+                        const neighbors = [
+                            { nx: cx, ny: cy - 1 },
+                            { nx: cx, ny: cy + 1 },
+                            { nx: cx - 1, ny: cy },
+                            { nx: cx + 1, ny: cy }
+                        ];
+
+                        for (let n of neighbors) {
+                            if (n.nx >= 0 && n.nx < width && n.ny >= 0 && n.ny < height) {
+                                const nIdx = n.ny * width + n.nx;
+                                if (grid[nIdx] === 2) {
+                                    grid[nIdx] = 3; // Mark as valid
+                                    stack.push(nIdx);
+                                }
+                            }
+                        }
+                    }
+                    
+                    // Rain has been absorbed by the water body, stop tracing this column
+                    break; 
+                }
+                // If cell is 0 (Air) or 3 (Already Valid Water), continue dropping
+            }
+        }
+
+        // Cleanup: 
+        let waterCount = 0;
+        for (let i = 0; i < grid.length; i++) {
+            if (grid[i] === 3) {
+                grid[i] = 2;
+                waterCount++;
+            } else if (grid[i] === 2) {
+                grid[i] = 0;
+            }
+        }
+        
+        return waterCount;
+    }
+
+    self.onmessage = (e) => {
+        const { kanjiChunk, resolution, angleStep } = e.data;
+        const results = [];
+
+        // Setup OffscreenCanvas
+        let ctx;
+        try {
+            const canvas = new OffscreenCanvas(resolution, resolution);
+            ctx = canvas.getContext('2d', { willReadFrequently: true });
+        } catch (err) {
+            console.error("OffscreenCanvas not supported in this environment");
+            return;
+        }
+
+        ctx.font = `bold ${Math.floor(resolution * 0.8)}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        // Add stroke to make walls thicker and prevent leaks due to anti-aliasing gaps
+        ctx.lineWidth = resolution * 0.03; 
+        ctx.lineJoin = 'round';
+
+        kanjiChunk.forEach(char => {
+            const charData = { char, maxVolume: 0, bestAngle: 0, data: [] };
+            
+            // Loop through angles
+            for (let angle = 0; angle < 360; angle += angleStep) {
+                // 1. Clear & Draw
+                ctx.fillStyle = 'white'; // Air/Background
+                ctx.fillRect(0, 0, resolution, resolution);
+                
+                ctx.save();
+                ctx.translate(resolution / 2, resolution / 2);
+                ctx.rotate(angle * Math.PI / 180);
+                
+                // Draw Text (Fill and Stroke)
+                ctx.fillStyle = 'black';
+                ctx.strokeStyle = 'black';
+                ctx.fillText(char, 0, 0);
+                ctx.strokeText(char, 0, 0);
+                
+                ctx.restore();
+
+                // 2. Get Pixels
+                const imageData = ctx.getImageData(0, 0, resolution, resolution);
+                const pixels = imageData.data;
+                const grid = new Uint8Array(resolution * resolution);
+
+                // 3. Binarize
+                for (let i = 0; i < grid.length; i++) {
+                    const r = pixels[i * 4];
+                    if (r < 128) {
+                        grid[i] = 1; // Wall
+                    } else {
+                        grid[i] = 0; // Empty
+                    }
+                }
+
+                // 4. Solve
+                const volume = solveWater(grid, resolution, resolution);
+
+                if (volume > charData.maxVolume) {
+                    charData.maxVolume = volume;
+                    charData.bestAngle = angle;
+                }
+            }
+            results.push(charData);
+        });
+
+        self.postMessage(results);
+    };
+    // --- WORKER SCRIPT END ---
+</script>
+
+<script>
+    // --- MAIN THREAD SCRIPT ---
+
+    // 1. Configuration & Data
+    const CONFIG = {
+        BATCH_RESOLUTION: 100, // Increased from 80 for better accuracy
+        BATCH_ANGLE_STEP: 10, // Check every 10 degrees for ranking
+        CANVAS_SIZE: 400,     // Visualization Resolution
+        WORKER_COUNT: navigator.hardwareConcurrency || 4
+    };
+
+    // A subset of Joyo Kanji (Common + potentially high capacity ones)
+    const KANJI_STRING = "亜哀挨愛曖悪握圧扱宛嵐安案暗以衣位囲医依委威為胃尉異移萎偉椅彙意違維慰遺緯域育一壱逸茨芋引印因咽姻員院淫陰隠韻右宇羽雨唄鬱畝浦運雲永泳英映栄営詠影鋭衛易疫益液駅悦越謁閲円延沿炎怨宴援園煙猿遠鉛塩演縁艶汚王凹央応往押旺欧殴桜翁奥横岡屋億憶臆虞乙俺卸音恩温穏下化火加可仮何花佳価果河科架夏家荷華菓貨渦過嫁暇禍靴寡歌箇稼課蚊牙瓦我画芽賀雅餓介回灰会快戒改怪拐悔海界皆械絵開階塊解潰壊懐諧貝外劾害崖涯街慨蓋該概骸垣柿各角拡革格核殻郭覚較隔閣確獲嚇穫学岳楽額顎掛潟括活喝渇割葛滑褐轄且株釜鎌刈干刊甘汗缶完肝官冠巻看陥乾勘患貫寒喚堪換敢棺款閑勧寛歓監緩憾還環艦鑑含岸岩玩眼癌雁顔願企技危喜机気祈季紀軌既記起飢鬼帰基寄規亀喜幾揮期棋貴棄毀旗器機騎戯偽欺犠疑義議菊吉喫詰却客脚逆虐九久及弓丘旧休吸朽求究泣急級糾宮救球給嗅窮牛去巨居拒拠挙虚許距魚御漁凶共叫狂京享供協況峡挟狭恐恭胸脅強教郷境橋矯鏡競響驚仰暁業凝曲局極玉勤均菌琴禁筋緊謹襟吟銀区句苦駆具愚空偶遇隅串屈掘窟熊繰君訓勲薫軍郡群兄刑形系径茎係型契計恵啓掲渓経蛍敬景軽傾携継詣慶慧憩警鶏芸迎鯨隙劇撃激桁欠穴血決結傑潔月犬見件券肩建研県倹兼剣拳軒健険圏堅検嫌献絹遣権憲賢謙鍵繭顕験懸元幻玄言弦限原現舷減源厳己戸古呼固股虎孤弧故枯個庫湖雇誇鼓鮃五午互呉後娯悟碁語誤護口工公勾孔功巧広甲交光考行向后好江宏更抗攻坑孝拘厚荒郊耕香候校浩港溝甲皇硬稿紅絞綱衡貢購酵講鉱鋼閤降項香高豪克刻告国穀酷黒獄腰骨込今困昆恨根婚混痕紺魂佐唆左差査砂詐鎖座挫才再災妻采砕宰栽彩採済祭斎細菜最裁債催塞歳載際埼在材剤財罪崎作削昨策索錯桜冊刷察拶撮擦札殺薩雑皿三山参惨散燦珊産算蚕賛酸暫残仕仔伺使刺司史嗣四士始姉姿子市師志思指支孜施旨枝止死氏獅私糸紙紫肢脂至視詞詩試誌諮資賜雌飼歯事似侍児字寺慈持時次滋治璽磁示耳自辞式識軸七執失嫉室悉湿漆疾質実芝写社車舎者射捨赦斜煮遮謝邪蛇尺借酌釈爵若弱寂手主守朱取狩首殊珠酒腫種趣寿受呪授需儒樹収囚州舟秀周宗拾秋臭修袖終羞習週就衆集愁酬醜蹴襲十汁充住柔重従渋銃獣縦叔祝宿淑粛縮塾熟出述術俊春瞬旬巡盾准殉純循順処初所暑庶緒署疎書諸助叙女序徐除傷償勝匠升召商唱奨宵将小少尚庄床廠彰承抄招掌捷昇昌昭晶松梢沼消渉焼焦照症省硝礁祥称章笑粧紹肖衝訟証詔詳象賞鐘障上丈乗冗剰城場壌嬢常情条杖浄状畳蒸譲醸錠色拭食植殖飾触嘱織職辱尻心申伸臣芯身辛侵信津神唇娠振浸真針深紳進森診震人仁刃塵尽迅甚陣須図吹垂推水炊睡粋衰遂酔錘随髄崇嵩数枢趨雛据杉菅頗雀裾寸瀬是征性成政整星晴栖正清牲生盛精聖声製西誠誓請逝醒青静斉税脆隻席惜戚斥昔析石積籍績責赤跡切拙接摂折設窃節説雪絶舌蝉仙先千占宣専泉浅洗染扇栓旋船戦煎羨腺詮践遷選薦鮮全前善然禅漸膳繕狙阻祖租素組粗訴阻塑遡礎双壮桑捜掃挿搔曹窓総草荘葬藻装走送遭霜騒像増憎臓蔵贈造促側則即息捉束測足速俗属賊族続卒率存村孫尊損遜他多太汰唾堕妥惰打柁舵楕陀駄体堆対耐待怠胎退袋貸台大第題滝卓宅択拓沢濯託濁諾只叩但達辰奪脱棚谷狸鱈樽誰丹単嘆坦担探淡炭短端胆誕鍛団壇弾断暖段男談値知地弛恥智池痴稚置致蜘遅築畜竹筑蓄逐秩窒茶着嫡中仲宙忠抽昼柱注虫衷鋳駐樗丁兆凋喋寵帖帳庁弔張彫徴懲挑朝潮町眺聴脹腸蝶調諜超跳銚長頂鳥勅直朕沈珍賃鎮追椎墜通痛塚漬坪爪鶴低呈堤定帝底庭廷弟抵提梯汀碇禎程締艇訂諦蹄邸鄭釘鼎泥摘擢敵滴的笛適哲徹撤迭鉄典填天展店添転点伝殿澱田電吐堵塗妬屠徒斗杜渡登菟賭途都鍍砥砺努度土奴怒倒党冬凍刀唐塔島悼投搭東桃棟盗湯灯当痘祷等答筒糖統到董藤討謄豆踏逃透陶頭騰闘働動同堂導憧撞洞瞳童胴萄道銅峠匿得徳特督禿篤毒独読栃凸突届屯豚頓貪鈍曇丼那奈内梨謎鍋南軟難二尼弐肉日入乳尿任妊忍認寧熱年念捻粘燃悩納能脳農濃波派破霸馬婆罵拝杯背肺俳配排敗廃輩売倍梅培陪媒買賠白伯拍泊迫舶博薄麦漠爆箱畑八鉢発醗髪伐罰抜筏閥鳩噺塙蛤隼伴判半反叛帆搬板版犯班畔繁般藩販範煩頒飯挽晩番盤磐蕃蛮卑否妃彼悲扉批披斐比泌疲皮碑秘罷肥被費避非飛備尾微毘琵眉美鼻柊稗匹疋髭膝菱肘弼必畢筆姫百俵標氷漂瓢票表評豹廟描病秒苗錨品彬斌浜瀕貧賓頻敏瓶不付夫婦富布府怖扶敷普浮父符腐膚譜負賦赴阜附侮撫武舞葡部封楓風葺伏副復幅服福腹複覆淵払沸仏物粉糞噴墳憤奮分吻文聞丙併兵塀幣平弊柄並閉陛米頁壁癖碧別蔑瞥箆偏変片篇編辺返遍便勉娩弁鞭保舗鋪穂募墓慕暮母簿菩倣俸包呆報奉宝峰崩抱捧放方朋法泡炮縫胞芳萌蜂褒訪豊邦鋒飽鳳鵬乏亡傍剖坊妨帽忘忙房暴望某棒冒紡肪膨謀貌貿易防吠北僕墨撲朴牧睦穆釦勃没殆堀奔本翻凡盆摩磨魔麻埋妹昧枚毎マ幕膜枕鮪鱒枡亦俣又抹末沫万慢満漫味未魅巳箕岬密蜜脈妙民眠矛務夢無牟矛霧婿娘冥名命明盟迷銘鳴滅免棉綿麺面模茂妄孟毛猛盲網耗蒙木黙目杢勿餅尤戻問悶紋門匁也冶夜爺耶野弥矢厄役約薬訳躍靖柳愉油癒諭唯佑優勇友幽悠憂有柚湧猶由祐裕誘遊夕予余与誉輿預幼妖容庸揚揺擁曜楊様洋溶熔用窯羊葉要謡踊遥陽養抑欲沃浴翌翼拉裸羅来雷頼絡落酪乱卵嵐欄濫藍蘭覧利吏履理痢裏里離陸律率立略掠劉流溜琉留硫粒隆竜龍侶慮旅虜了亮僚両凌寮料梁涼猟療糧良量厘倫林淋燐琳臨輪隣鱗麟";
+
+    // 2. State
+    let rankingData = []; // [{char, maxVolume, bestAngle}, ...]
+    let workers = [];
+    let processedChars = 0;
+    let totalChars = 0;
+    
+    // UI Elements
+    const startBtn = document.getElementById('startBtn');
+    const progressBar = document.getElementById('progressBar');
+    const progressContainer = document.getElementById('progressContainer');
+    const statusText = document.getElementById('statusText');
+    const rankingList = document.getElementById('rankingList');
+    const resultCount = document.getElementById('resultCount');
+    
+    const vizCanvas = document.getElementById('vizCanvas');
+    // Set canvas size from CONFIG
+    vizCanvas.width = CONFIG.CANVAS_SIZE;
+    vizCanvas.height = CONFIG.CANVAS_SIZE;
+    const vizCtx = vizCanvas.getContext('2d', { willReadFrequently: true });
+    
+    const canvasWrapper = document.getElementById('canvasWrapper');
+    const vizControls = document.getElementById('vizControls');
+    const vizEmpty = document.getElementById('vizEmpty');
+    
+    const currentCharDisplay = document.getElementById('currentCharDisplay');
+    const currentVolumeSpan = document.getElementById('currentVolume');
+    const angleSlider = document.getElementById('angleSlider');
+    const angleValue = document.getElementById('angleValue');
+
+    let currentSelectedChar = null;
+
+    // 3. Worker Setup
+    const workerBlob = new Blob([document.getElementById('worker-code').textContent], { type: "text/javascript" });
+    const workerUrl = URL.createObjectURL(workerBlob);
+
+    // 4. Controller Logic
+    
+    startBtn.addEventListener('click', startAnalysis);
+
+    async function startAnalysis() {
+        // Reset State
+        startBtn.disabled = true;
+        progressContainer.style.display = 'block';
+        progressBar.style.width = '0%';
+        rankingData = [];
+        rankingList.innerHTML = '';
+        processedChars = 0;
+        
+        // Prepare Chunks
+        // Deduplicate and split kanji
+        const uniqueChars = Array.from(new Set(KANJI_STRING.split('')));
+        totalChars = uniqueChars.length;
+        statusText.innerText = `準備中... (${totalChars}文字)`;
+
+        const chunkSize = Math.ceil(totalChars / CONFIG.WORKER_COUNT);
+        const chunks = [];
+        for (let i = 0; i < uniqueChars.length; i += chunkSize) {
+            chunks.push(uniqueChars.slice(i, i + chunkSize));
+        }
+
+        // Initialize Workers
+        workers = [];
+        let completedWorkers = 0;
+
+        for (let i = 0; i < CONFIG.WORKER_COUNT; i++) {
+            const worker = new Worker(workerUrl);
+            workers.push(worker);
+            
+            worker.onmessage = (e) => {
+                const results = e.data; // Array of {char, maxVolume, bestAngle, data}
+                rankingData.push(...results);
+                processedChars += results.length;
+                updateProgress();
+
+                completedWorkers++;
+                if (completedWorkers === CONFIG.WORKER_COUNT) {
+                    finishAnalysis();
+                }
+                worker.terminate();
+            };
+
+            // Send Job
+            if (chunks[i]) {
+                worker.postMessage({
+                    kanjiChunk: chunks[i],
+                    resolution: CONFIG.BATCH_RESOLUTION,
+                    angleStep: CONFIG.BATCH_ANGLE_STEP
+                });
+            } else {
+                completedWorkers++; // No job for this worker
+                worker.terminate();
+            }
+        }
+    }
+
+    function updateProgress() {
+        const pct = Math.floor((processedChars / totalChars) * 100);
+        progressBar.style.width = `${pct}%`;
+        statusText.innerText = `解析中... ${pct}%`;
+    }
+
+    function finishAnalysis() {
+        statusText.innerText = "完了";
+        startBtn.disabled = false;
+        
+        // Sort Ranking (Descending Volume)
+        rankingData.sort((a, b) => b.maxVolume - a.maxVolume);
+
+        renderRanking();
+        
+        // Auto-select the winner
+        if (rankingData.length > 0) {
+            selectChar(rankingData[0]);
+        }
+    }
+
+    // 5. Ranking UI
+    // To keep DOM light, we render top 100 initially.
+    function renderRanking() {
+        resultCount.innerText = `${rankingData.length}文字中`;
+        rankingList.innerHTML = '';
+
+        const fragment = document.createDocumentFragment();
+        // Limit rendering for performance
+        const limit = Math.min(rankingData.length, 100); 
+
+        // Calculate Scale Factor (Batch Resolution -> Viz Resolution)
+        // Area scales with square of resolution ratio
+        const scaleFactor = Math.pow(CONFIG.CANVAS_SIZE / CONFIG.BATCH_RESOLUTION, 2);
+
+        for (let i = 0; i < limit; i++) {
+            const item = rankingData[i];
+            const li = document.createElement('li');
+            li.className = 'ranking-item';
+            
+            // Highlight top 3
+            const badgeClass = i < 3 ? 'rank-badge top-3' : 'rank-badge';
+
+            // Scale volume for display
+            const displayVolume = Math.round(item.maxVolume * scaleFactor).toLocaleString();
+
+            li.innerHTML = `
+                <div class="${badgeClass}">${i + 1}</div>
+                <div class="char-icon">${item.char}</div>
+                <div class="score-info">
+                    <span class="score-vol">容量: ${displayVolume}</span>
+                    <span class="score-angle">最適角度: ${item.bestAngle}°</span>
+                </div>
+            `;
+            li.onclick = () => selectChar(item);
+            fragment.appendChild(li);
+        }
+
+        rankingList.appendChild(fragment);
+        
+        if (rankingData.length > 100) {
+            const li = document.createElement('li');
+            li.className = 'ranking-item';
+            li.style.justifyContent = 'center';
+            li.style.color = '#6b7280';
+            li.innerText = '（上位100件を表示）';
+            rankingList.appendChild(li);
+        }
+    }
+
+    function selectChar(item) {
+        currentSelectedChar = item.char;
+        
+        // UI Update
+        document.querySelectorAll('.ranking-item').forEach(el => el.classList.remove('active'));
+        // Find the element logic omitted for brevity, but clicking handles it visually
+        
+        vizEmpty.style.display = 'none';
+        canvasWrapper.style.display = 'block';
+        vizControls.style.display = 'flex';
+        
+        currentCharDisplay.innerText = item.char;
+        angleSlider.value = item.bestAngle; // Set to best angle initially
+        
+        updateSimulation();
+    }
+
+    // 6. Realtime Visualizer (Runs on Main Thread for instant feedback)
+    
+    // Copy the solver logic to main thread (or reuse function if scope allowed, but safer to duplicate for strict separation)
+    // For single file, we can actually define `solveWater` in global scope before Worker template, but Worker is isolated.
+    // So we need a main thread version.
+    
+    function solveWaterMain(grid, width, height) {
+        // --- Phase 1: Potential Water Calculation ---
+        for (let i = 0; i < grid.length; i++) {
+            if (grid[i] === 0) grid[i] = 2;
+        }
+
+        let changed = true;
+        let iterations = 0;
+        const MAX_ITERATIONS = width * 2; 
+
+        while (changed && iterations < MAX_ITERATIONS) {
+            changed = false;
+            iterations++;
+
+            // Pass 1
+            for (let y = 0; y < height; y++) {
+                for (let x = 0; x < width; x++) {
+                    const idx = y * width + x;
+                    if (grid[idx] !== 2) continue;
+                    let isLeaking = false;
+                    if (y === height - 1 || x === 0 || x === width - 1) {
+                        isLeaking = true;
+                    } else {
+                        const down = grid[(y + 1) * width + x];
+                        const left = grid[y * width + (x - 1)];
+                        const right = grid[y * width + (x + 1)];
+                        
+                        if (down === 0 || left === 0 || right === 0) {
+                            isLeaking = true;
+                        }
+                    }
+                    if (isLeaking) {
+                        grid[idx] = 0;
+                        changed = true;
+                    }
+                }
+            }
+
+            // Pass 2
+            for (let y = height - 1; y >= 0; y--) {
+                for (let x = width - 1; x >= 0; x--) {
+                    const idx = y * width + x;
+                    if (grid[idx] !== 2) continue;
+                    let isLeaking = false;
+                    if (y === height - 1 || x === 0 || x === width - 1) {
+                        isLeaking = true;
+                    } else {
+                        const down = grid[(y + 1) * width + x];
+                        const left = grid[y * width + (x - 1)];
+                        const right = grid[y * width + (x + 1)];
+                        
+                        if (down === 0 || left === 0 || right === 0) {
+                            isLeaking = true;
+                        }
+                    }
+                    if (isLeaking) {
+                        grid[idx] = 0;
+                        changed = true;
+                    }
+                }
+            }
+        }
+
+        // --- Phase 2: Rain Reachability Check ---
+        const stack = [];
+        for (let x = 0; x < width; x++) {
+            for (let y = 0; y < height; y++) {
+                const idx = y * width + x;
+                const cell = grid[idx];
+                if (cell === 1) {
+                    break; // Rain blocked by wall
+                } else if (cell === 2) {
+                    // Rain hits water surface
+                    grid[idx] = 3; // Mark connected water as valid
+                    stack.push(idx);
+                    while (stack.length > 0) {
+                        const cur = stack.pop();
+                        const cx = cur % width;
+                        const cy = Math.floor(cur / width);
+                        // Check neighbors
+                        const neighbors = [
+                            { nx: cx, ny: cy - 1 },
+                            { nx: cx, ny: cy + 1 },
+                            { nx: cx - 1, ny: cy },
+                            { nx: cx + 1, ny: cy }
+                        ];
+                        for (let n of neighbors) {
+                            if (n.nx >= 0 && n.nx < width && n.ny >= 0 && n.ny < height) {
+                                const nIdx = n.ny * width + n.nx;
+                                if (grid[nIdx] === 2) {
+                                    grid[nIdx] = 3;
+                                    stack.push(nIdx);
+                                }
+                            }
+                        }
+                    }
+                    break; // Absorbed by water
+                }
+            }
+        }
+
+        // Cleanup
+        for (let i = 0; i < grid.length; i++) {
+            if (grid[i] === 3) grid[i] = 2; // Valid water
+            else if (grid[i] === 2) grid[i] = 0; // Unreachable water
+        }
+        
+        return grid;
+    }
+
+    angleSlider.addEventListener('input', () => {
+        updateSimulation();
+    });
+
+    function updateSimulation() {
+        if (!currentSelectedChar) return;
+
+        const angle = parseInt(angleSlider.value);
+        angleValue.innerText = `${angle}°`;
+
+        const width = vizCanvas.width; // 400
+        const height = vizCanvas.height; // 400
+
+        // 1. Draw Character
+        vizCtx.clearRect(0, 0, width, height);
+        vizCtx.fillStyle = 'white';
+        vizCtx.fillRect(0, 0, width, height);
+
+        vizCtx.save();
+        vizCtx.translate(width / 2, height / 2);
+        vizCtx.rotate(angle * Math.PI / 180);
+        
+        // ADDED: Stroke to match worker logic and prevent leaks
+        vizCtx.fillStyle = '#111827'; 
+        vizCtx.strokeStyle = '#111827';
+        vizCtx.font = `bold ${Math.floor(width * 0.8)}px sans-serif`;
+        vizCtx.textAlign = 'center';
+        vizCtx.textBaseline = 'middle';
+        vizCtx.lineWidth = width * 0.03; // Match the ratio (3%)
+        vizCtx.lineJoin = 'round';
+        
+        vizCtx.fillText(currentSelectedChar, 0, 0);
+        vizCtx.strokeText(currentSelectedChar, 0, 0);
+        
+        vizCtx.restore();
+
+        // 2. Get Data
+        const imageData = vizCtx.getImageData(0, 0, width, height);
+        const pixels = imageData.data;
+        const grid = new Uint8Array(width * height);
+
+        for (let i = 0; i < grid.length; i++) {
+            // Check for darkness (Wall)
+            const r = pixels[i * 4];
+            grid[i] = r < 128 ? 1 : 0;
+        }
+
+        // 3. Solve (Main Thread)
+        // Note: For 400x400, this is fast enough on modern devices (approx 5-15ms)
+        const solvedGrid = solveWaterMain(grid, width, height);
+
+        // 4. Render Water
+        // We create a new ImageData buffer to paint water
+        const outputImage = vizCtx.createImageData(width, height);
+        const outData = outputImage.data;
+
+        let waterCount = 0;
+
+        for (let i = 0; i < grid.length; i++) {
+            const cell = solvedGrid[i];
+            const baseIdx = i * 4;
+
+            if (cell === 2) { // Water
+                waterCount++;
+                // Set to Blue
+                outData[baseIdx] = 59;
+                outData[baseIdx + 1] = 130;
+                outData[baseIdx + 2] = 246;
+                outData[baseIdx + 3] = 180; // Semi-transparent
+            } else if (cell === 1) { // Wall (Re-draw to ensure sharpness)
+                outData[baseIdx] = 17;
+                outData[baseIdx + 1] = 24;
+                outData[baseIdx + 2] = 39;
+                outData[baseIdx + 3] = 255;
+            } else {
+                // Empty (Transparent)
+                outData[baseIdx + 3] = 0;
+            }
+        }
+
+        // Composite: Clear and Draw
+        vizCtx.clearRect(0,0, width, height);
+        vizCtx.putImageData(outputImage, 0, 0);
+
+        // 5. Update Stats
+        currentVolumeSpan.innerText = waterCount.toLocaleString();
+    }
+
+</script>
+</body>
+</html>
